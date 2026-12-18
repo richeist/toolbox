@@ -3,7 +3,7 @@ import AVKit
 
 // MARK: - Models
 
-struct FlexString: Decodable {
+struct FlexString: Decodable, Hashable {
     let value: String
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
@@ -40,7 +40,7 @@ struct Category: Identifiable, Decodable, Hashable {
     var id: String { type_id.value }
 }
 
-struct VodItem: Identifiable, Decodable, Hashable, Codable {
+struct VodItem: Identifiable, Hashable, Codable {
     let vod_id: FlexString
     let vod_name: String
     let vod_pic: String?
@@ -90,7 +90,7 @@ struct VodItem: Identifiable, Decodable, Hashable, Codable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-extension FlexString: Codable {
+extension FlexString: Encodable {
     init(value: String) { self.value = value }
     func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
@@ -419,7 +419,7 @@ struct HomeView: View {
                 store.sites = try await API.loadSites(configURL: configURL)
                 if store.sites.isEmpty { error = "配置里没有可用的 CMS 源" }
             } catch {
-                error = "配置加载失败：\(error.localizedDescription)"
+                self.error = "配置加载失败：\(error.localizedDescription)"
             }
         }
         if site == nil { site = store.sites.first }
