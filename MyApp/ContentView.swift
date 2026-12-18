@@ -1,591 +1,213 @@
 import SwiftUI
-import UIKit
-import CryptoKit
-import CoreImage
-import CoreImage.CIFilterBuiltins
+import WebKit
 
-// MARK: - 首页
+final class WebModel: ObservableObject {
+    @Published var progress: Double = 0
+    @Published var canGoBack = false
+    @Published var canGoForward = false
+    @Published var isLoading = false
+    weak var webView: WKWebView?
+
+    func load(_ urlString: String) {
+        var text = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.hasPrefix("http://") && !text.hasPrefix("https://") {
+            text = "https://" + text
+        }
+        guard let url = URL(string: text) else { return }
+        webView?.load(URLRequest(url: url))
+    }
+    func goBack() { webView?.goBack() }
+    func goForward() { webView?.goForward() }
+    func reload() { webView?.reload() }
+    func clearCache() {
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast) { }
+    }
+}
+
+struct WebView: UIViewRepresentable {
+    @ObservedObject var model: WebModel
+    let initialURL: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.websiteDataStore = .default()
+
+        let webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = context.coordinator
+        webView.uiDelegate = context.coordinator
+        webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.alwaysBounceVertical = true
+
+        let refresh = UIRefreshControl()
+        refresh.addTarget(context.coordinator,
+                          action: #selector(Coordinator.pullRefresh(_:)),
+                          for: .valueChanged)
+        webView.scrollView.refreshControl = refresh
+
+        model.webView = webView
+        context.coordinator.observe(webView)
+        model.load(initialURL)
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        let model: WebModel
+        private var observations: [NSKeyValueObservation] = []
+        init(model: WebModel) { self.model = model }
+
+        func observe(_ webView: WKWebView) {
+            observations = [
+                webView.observe(\.estimatedProgress) { [weak self] view, _ in
+                    DispatchQueue.main.async { self?.model.progress = view.estimatedProgress }
+                },
+                webView.observe(\.canGoBack) { [weak self] view, _ in
+                    DispatchQueue.main.async { self?.model.canGoBack = view.canGoBack }
+                },
+                webView.observe(\.canGoForward) { [weak self] view, _ in
+                    DispatchQueue.main.async { self?.model.canGoForward = view.canGoForward }
+                },
+                webView.observe(\.isLoading) { [weak self] view, _ in
+                    DispatchQueue.main.async { self?.model.isLoading = view.isLoading }
+                }
+            ]
+        }
+
+        @objc func pullRefresh(_ sender: UIRefreshControl) {
+            model.webView?.reload()
+            sender.endRefreshing()
+        }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if let url = navigationAction.request.url,
+               let scheme = url.scheme,
+               scheme != "http", scheme != "https", scheme != "about",
+               scheme != "blob", scheme != "data", scheme != "javascript" {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView,
+                     createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction,
+                     windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if navigationAction.targetFrame == nil {
+                webView.load(navigationAction.request)
+            }
+            return nil
+        }
+    }
+}
 
 struct ContentView: View {
-    var body: some View {
-        NavigationStack {
-            List {
-                Section("常用") {
-                    NavigationLink {
-                        TOTPView()
-                    } label: {
-                        Label("2FA 验证码", systemImage: "key.fill")
-                    }
-                    NavigationLink {
-                        PasswordView()
-                    } label: {
-                        Label("密码生成", systemImage: "lock.shield")
-                    }
-                    NavigationLink {
-                        QRCodeView()
-                    } label: {
-                        Label("二维码生成", systemImage: "qrcode")
-                    }
-                }
-
-                Section("开发") {
-                    NavigationLink {
-                        TimestampView()
-                    } label: {
-                        Label("时间戳转换", systemImage: "clock")
-                    }
-                    NavigationLink {
-                        JSONView()
-                    } label: {
-                        Label("JSON 格式化", systemImage: "curlybraces")
-                    }
-                    NavigationLink {
-                        EncodeView()
-                    } label: {
-                        Label("Base64 / URL 编解码", systemImage: "arrow.left.arrow.right")
-                    }
-                    NavigationLink {
-                        HashView()
-                    } label: {
-                        Label("哈希计算", systemImage: "number.square")
-                    }
-                    NavigationLink {
-                        UUIDView()
-                    } label: {
-                        Label("UUID 生成", systemImage: "barcode")
-                    }
-                }
-
-                Section("文字") {
-                    NavigationLink {
-                        TextToolView()
-                    } label: {
-                        Label("文字统计与转换", systemImage: "textformat")
-                    }
-                }
-
-                Section {
-                    Text("所有工具都在本地运行，不联网、不保存输入内容。2FA 密钥离开页面即清除。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("个人工具箱")
-        }
-    }
-}
-
-// MARK: - 通用复制按钮
-
-struct CopyButton: View {
-    let text: String
-    @State private var copied = false
+    @AppStorage("siteURL") private var siteURL = ""
+    @StateObject private var model = WebModel()
+    @State private var showSettings = false
+    @State private var draftURL = ""
 
     var body: some View {
-        Button(copied ? "已复制" : "复制") {
-            UIPasteboard.general.string = text
-            copied = true
+        Group {
+            if siteURL.isEmpty { setupView } else { browserView }
         }
-        .disabled(text.isEmpty)
-    }
-}
-
-// MARK: - 2FA 验证码（即用即弃，不保存）
-
-struct TOTPView: View {
-    @State private var input = ""
-    @State private var now = Date()
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    private struct Parsed {
-        var secret: Data
-        var digits: Int
-        var period: Int
-        var algorithm: String
-        var label: String
+        .sheet(isPresented: $showSettings) { settingsView }
     }
 
-    private var parsed: Parsed? {
-        let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return nil }
-
-        if raw.lowercased().hasPrefix("otpauth://") {
-            guard let comps = URLComponents(string: raw),
-                  let secretString = comps.queryItems?.first(where: { $0.name == "secret" })?.value,
-                  let secret = base32Decode(secretString) else { return nil }
-            let digits = Int(comps.queryItems?.first(where: { $0.name == "digits" })?.value ?? "") ?? 6
-            let period = Int(comps.queryItems?.first(where: { $0.name == "period" })?.value ?? "") ?? 30
-            let algorithm = (comps.queryItems?.first(where: { $0.name == "algorithm" })?.value ?? "SHA1").uppercased()
-            let issuer = comps.queryItems?.first(where: { $0.name == "issuer" })?.value ?? ""
-            let account = comps.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                .removingPercentEncoding ?? ""
-            let label = [issuer, account].filter { !$0.isEmpty }.joined(separator: " · ")
-            return Parsed(secret: secret, digits: digits, period: max(period, 1),
-                          algorithm: algorithm, label: label)
-        }
-
-        guard let secret = base32Decode(raw) else { return nil }
-        return Parsed(secret: secret, digits: 6, period: 30, algorithm: "SHA1", label: "")
-    }
-
-    private func code(for parsed: Parsed, counterOffset: UInt64 = 0) -> String {
-        let counter = UInt64(now.timeIntervalSince1970) / UInt64(parsed.period) + counterOffset
-        var counterBytes = [UInt8](repeating: 0, count: 8)
-        var value = counter
-        for i in stride(from: 7, through: 0, by: -1) {
-            counterBytes[i] = UInt8(value & 0xff)
-            value >>= 8
-        }
-        let key = SymmetricKey(data: parsed.secret)
-        let mac: [UInt8]
-        switch parsed.algorithm {
-        case "SHA256":
-            mac = Array(HMAC<SHA256>.authenticationCode(for: Data(counterBytes), using: key))
-        case "SHA512":
-            mac = Array(HMAC<SHA512>.authenticationCode(for: Data(counterBytes), using: key))
-        default:
-            mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: Data(counterBytes), using: key))
-        }
-        let offset = Int(mac[mac.count - 1] & 0x0f)
-        let binary = (UInt32(mac[offset] & 0x7f) << 24)
-            | (UInt32(mac[offset + 1]) << 16)
-            | (UInt32(mac[offset + 2]) << 8)
-            | UInt32(mac[offset + 3])
-        let modulus = UInt32(pow(10.0, Double(parsed.digits)))
-        return String(format: "%0\(parsed.digits)d", binary % modulus)
-    }
-
-    var body: some View {
-        Form {
-            Section("粘贴密钥或 otpauth:// 链接") {
-                TextField("Base32 密钥 / otpauth://...", text: $input, axis: .vertical)
-                    .lineLimit(2...4)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .font(.system(.body, design: .monospaced))
-
-                if !input.isEmpty {
-                    Button("清除", role: .destructive) { input = "" }
-                }
+    private var browserView: some View {
+        VStack(spacing: 0) {
+            if model.isLoading {
+                ProgressView(value: model.progress).progressViewStyle(.linear)
             }
-
-            if let parsed {
-                let remaining = parsed.period - Int(now.timeIntervalSince1970) % parsed.period
-                Section(parsed.label.isEmpty ? "验证码" : parsed.label) {
-                    HStack {
-                        Text(code(for: parsed))
-                            .font(.system(size: 40, weight: .bold, design: .monospaced))
-                        Spacer()
-                        CopyButton(text: code(for: parsed))
-                    }
-                    ProgressView(value: Double(remaining), total: Double(parsed.period))
-                    Text("\(remaining) 秒后刷新 · 下一个：\(code(for: parsed, counterOffset: 1))")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else if !input.isEmpty {
-                Section {
-                    Text("无法识别：请粘贴 Base32 密钥（字母 A-Z 和数字 2-7）或完整的 otpauth:// 链接。")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            Section("说明") {
-                Text("密钥只在当前页面内存里使用，不保存、不联网。离开页面自动清除。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("2FA 验证码")
-        .onReceive(timer) { now = $0 }
-        .onDisappear { input = "" }
-    }
-}
-
-func base32Decode(_ string: String) -> Data? {
-    let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
-    let cleaned = string.uppercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "=" }
-    guard !cleaned.isEmpty else { return nil }
-
-    var bits = 0
-    var value = 0
-    var output = Data()
-    for char in cleaned {
-        guard let index = alphabet.firstIndex(of: char) else { return nil }
-        value = (value << 5) | index
-        bits += 5
-        if bits >= 8 {
-            output.append(UInt8((value >> (bits - 8)) & 0xff))
-            bits -= 8
-        }
-    }
-    return output.isEmpty ? nil : output
-}
-
-// MARK: - 密码生成
-
-struct PasswordView: View {
-    @State private var length: Double = 16
-    @State private var useLetters = true
-    @State private var useDigits = true
-    @State private var useSymbols = true
-    @State private var password = ""
-
-    private func generate() {
-        var pools: [String] = []
-        if useLetters { pools.append("abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ") }
-        if useDigits { pools.append("23456789") }
-        if useSymbols { pools.append("!@#$%^&*()-_=+") }
-        guard !pools.isEmpty else { password = ""; return }
-
-        let all = pools.joined()
-        var chars: [Character] = pools.compactMap { $0.randomElement() }
-        while chars.count < Int(length) {
-            if let c = all.randomElement() { chars.append(c) }
-        }
-        password = String(chars.shuffled())
-    }
-
-    var body: some View {
-        Form {
-            Section("密码") {
-                Text(password.isEmpty ? "点下面生成" : password)
-                    .font(.system(.body, design: .monospaced))
-                    .textSelection(.enabled)
-                HStack {
-                    Button("生成新密码") { generate() }
-                    Spacer()
-                    CopyButton(text: password)
-                }
-            }
-
-            Section("选项") {
-                HStack {
-                    Text("长度 \(Int(length))")
-                    Slider(value: $length, in: 8...40, step: 1)
-                }
-                Toggle("字母", isOn: $useLetters)
-                Toggle("数字", isOn: $useDigits)
-                Toggle("符号", isOn: $useSymbols)
-            }
-        }
-        .navigationTitle("密码生成")
-        .onAppear { if password.isEmpty { generate() } }
-    }
-}
-
-// MARK: - 二维码生成
-
-struct QRCodeView: View {
-    @State private var text = ""
-
-    private var qrImage: UIImage? {
-        guard !text.isEmpty else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
-        guard let cgImage = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
-    }
-
-    var body: some View {
-        Form {
-            Section("内容（网址、文字都可以）") {
-                TextField("输入内容", text: $text, axis: .vertical)
-                    .lineLimit(2...5)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-            }
-
-            if let qrImage {
-                Section {
-                    HStack {
-                        Spacer()
-                        Image(uiImage: qrImage)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 220, height: 220)
-                        Spacer()
-                    }
-                    Button("保存到相册") {
-                        UIImageWriteToSavedPhotosAlbum(qrImage, nil, nil, nil)
-                    }
-                }
-            }
-        }
-        .navigationTitle("二维码生成")
-    }
-}
-
-// MARK: - 时间戳转换
-
-struct TimestampView: View {
-    @State private var now = Date()
-    @State private var input = ""
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-
-    private var formatter: DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return f
-    }
-
-    private var converted: String? {
-        guard let value = Double(input.trimmingCharacters(in: .whitespaces)) else { return nil }
-        let seconds = value > 10_000_000_000 ? value / 1000 : value
-        return formatter.string(from: Date(timeIntervalSince1970: seconds))
-    }
-
-    var body: some View {
-        Form {
-            Section("当前时间") {
-                LabeledContent("时间", value: formatter.string(from: now))
-                HStack {
-                    Text("秒：\(Int(now.timeIntervalSince1970))")
-                        .font(.system(.body, design: .monospaced))
-                    Spacer()
-                    CopyButton(text: "\(Int(now.timeIntervalSince1970))")
-                }
-                HStack {
-                    Text("毫秒：\(Int(now.timeIntervalSince1970 * 1000))")
-                        .font(.system(.body, design: .monospaced))
-                    Spacer()
-                    CopyButton(text: "\(Int(now.timeIntervalSince1970 * 1000))")
-                }
-            }
-
-            Section("时间戳转日期") {
-                TextField("输入秒或毫秒时间戳", text: $input)
-                    .keyboardType(.numberPad)
-                if let converted {
-                    Text(converted)
-                } else if !input.isEmpty {
-                    Text("请输入数字").foregroundStyle(.red)
-                }
-            }
-        }
-        .navigationTitle("时间戳转换")
-        .onReceive(timer) { now = $0 }
-    }
-}
-
-// MARK: - JSON 格式化
-
-struct JSONView: View {
-    @State private var input = ""
-    @State private var output = ""
-    @State private var error = ""
-
-    private func format(minify: Bool) {
-        error = ""
-        guard let data = input.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) else {
-            error = "JSON 格式不正确"
-            output = ""
-            return
-        }
-        let options: JSONSerialization.WritingOptions = minify
-            ? [.withoutEscapingSlashes]
-            : [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        if let outData = try? JSONSerialization.data(withJSONObject: object, options: options),
-           let text = String(data: outData, encoding: .utf8) {
-            output = text
-        } else {
-            error = "格式化失败"
-        }
-    }
-
-    var body: some View {
-        Form {
-            Section("输入 JSON") {
-                TextField("粘贴 JSON", text: $input, axis: .vertical)
-                    .lineLimit(4...10)
-                    .font(.system(.footnote, design: .monospaced))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                HStack {
-                    Button("格式化") { format(minify: false) }
-                    Spacer()
-                    Button("压缩") { format(minify: true) }
-                }
-            }
-
-            if !error.isEmpty {
-                Section { Text(error).foregroundStyle(.red) }
-            }
-
-            if !output.isEmpty {
-                Section("结果") {
-                    Text(output)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                    CopyButton(text: output)
-                }
-            }
-        }
-        .navigationTitle("JSON 格式化")
-    }
-}
-
-// MARK: - Base64 / URL 编解码
-
-struct EncodeView: View {
-    @State private var input = ""
-    @State private var output = ""
-
-    var body: some View {
-        Form {
-            Section("输入") {
-                TextField("输入文字", text: $input, axis: .vertical)
-                    .lineLimit(3...8)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-            }
-
-            Section("操作") {
-                Button("Base64 编码") {
-                    output = Data(input.utf8).base64EncodedString()
-                }
-                Button("Base64 解码") {
-                    if let data = Data(base64Encoded: input.trimmingCharacters(in: .whitespacesAndNewlines)),
-                       let text = String(data: data, encoding: .utf8) {
-                        output = text
-                    } else {
-                        output = "解码失败：不是有效的 Base64"
-                    }
-                }
-                Button("URL 编码") {
-                    output = input.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-                }
-                Button("URL 解码") {
-                    output = input.removingPercentEncoding ?? "解码失败"
-                }
-            }
-
-            if !output.isEmpty {
-                Section("结果") {
-                    Text(output)
-                        .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
-                    CopyButton(text: output)
-                }
-            }
-        }
-        .navigationTitle("编解码")
-    }
-}
-
-// MARK: - 哈希计算
-
-struct HashView: View {
-    @State private var input = ""
-
-    private func hex(_ digest: some Sequence<UInt8>) -> String {
-        digest.map { String(format: "%02x", $0) }.joined()
-    }
-
-    var body: some View {
-        Form {
-            Section("输入文字") {
-                TextField("输入文字", text: $input, axis: .vertical)
-                    .lineLimit(2...6)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-            }
-
-            if !input.isEmpty {
-                let data = Data(input.utf8)
-                Section("结果") {
-                    hashRow("SHA-256", hex(SHA256.hash(data: data)))
-                    hashRow("SHA-1", hex(Insecure.SHA1.hash(data: data)))
-                    hashRow("MD5", hex(Insecure.MD5.hash(data: data)))
-                }
-            }
-        }
-        .navigationTitle("哈希计算")
-    }
-
-    private func hashRow(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+            WebView(model: model, initialURL: siteURL)
+            Divider()
             HStack {
-                Text(name).font(.headline)
-                Spacer()
-                CopyButton(text: value)
+                toolbarButton("chevron.left", enabled: model.canGoBack) { model.goBack() }
+                toolbarButton("chevron.right", enabled: model.canGoForward) { model.goForward() }
+                toolbarButton("house") { model.load(siteURL) }
+                toolbarButton("arrow.clockwise") { model.reload() }
+                toolbarButton("gearshape") {
+                    draftURL = siteURL
+                    showSettings = true
+                }
             }
-            Text(value)
-                .font(.system(.footnote, design: .monospaced))
-                .textSelection(.enabled)
+            .padding(.vertical, 8)
+            .background(.bar)
         }
     }
-}
 
-// MARK: - UUID 生成
+    private func toolbarButton(_ icon: String, enabled: Bool = true,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 18))
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+    }
 
-struct UUIDView: View {
-    @State private var uuids: [String] = [UUID().uuidString]
+    private var setupView: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "play.tv.fill")
+                .font(.system(size: 56))
+                .foregroundStyle(.red)
+            Text("LYTV").font(.largeTitle.bold())
+            Text("填入你的影视网站地址").foregroundStyle(.secondary)
+            TextField("https://你的域名", text: $draftURL)
+                .textFieldStyle(.roundedBorder)
+                .keyboardType(.URL)
+                .autocapitalization(.none)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 32)
+            Button("保存并打开") {
+                siteURL = draftURL.trimmingCharacters(in: .whitespaces)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(draftURL.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding()
+    }
 
-    var body: some View {
-        Form {
-            Section {
-                ForEach(uuids, id: \.self) { uuid in
-                    HStack {
-                        Text(uuid)
-                            .font(.system(.footnote, design: .monospaced))
-                            .textSelection(.enabled)
-                        Spacer()
-                        CopyButton(text: uuid)
+    private var settingsView: some View {
+        NavigationStack {
+            Form {
+                Section("网站地址") {
+                    TextField("https://你的域名", text: $draftURL)
+                        .keyboardType(.URL)
+                        .autocapitalization(.none)
+                        .autocorrectionDisabled()
+                }
+                Section {
+                    Button("清除缓存和登录状态", role: .destructive) {
+                        model.clearCache()
                     }
                 }
             }
-
-            Section {
-                Button("再生成一个") { uuids.append(UUID().uuidString) }
-                Button("重新生成") { uuids = [UUID().uuidString] }
-            }
-        }
-        .navigationTitle("UUID 生成")
-    }
-}
-
-// MARK: - 文字统计与转换
-
-struct TextToolView: View {
-    @State private var input = ""
-
-    var body: some View {
-        Form {
-            Section("输入文字") {
-                TextField("输入文字", text: $input, axis: .vertical)
-                    .lineLimit(4...10)
-            }
-
-            Section("统计") {
-                LabeledContent("字符数", value: "\(input.count)")
-                LabeledContent("不含空格", value: "\(input.filter { !$0.isWhitespace }.count)")
-                LabeledContent("行数", value: "\(input.isEmpty ? 0 : input.components(separatedBy: "\n").count)")
-                LabeledContent("字节数 (UTF-8)", value: "\(input.utf8.count)")
-            }
-
-            if !input.isEmpty {
-                Section("转换") {
-                    Button("转大写") { input = input.uppercased() }
-                    Button("转小写") { input = input.lowercased() }
-                    Button("去除首尾空格") {
-                        input = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .navigationTitle("设置")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showSettings = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        siteURL = draftURL.trimmingCharacters(in: .whitespaces)
+                        model.load(siteURL)
+                        showSettings = false
                     }
-                    CopyButton(text: input)
                 }
             }
         }
-        .navigationTitle("文字工具")
     }
-}
-
-#Preview {
-    ContentView()
 }
