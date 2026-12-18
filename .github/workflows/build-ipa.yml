@@ -3,7 +3,10 @@ name: Build unsigned IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, lytv-app]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,3 +29,18 @@ jobs:
         with:
           name: MyApp-ipa
           path: MyApp.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref_name }}" = "lytv-app" ]; then
+            TAG=lytv-latest
+            cp MyApp.ipa LYTV.ipa
+            FILE=LYTV.ipa
+          else
+            TAG=toolbox-latest
+            FILE=MyApp.ipa
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "auto build"
+          gh release upload "$TAG" "$FILE" --clobber
