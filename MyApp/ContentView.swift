@@ -1,10 +1,11 @@
 import SwiftUI
 import AVKit
 
-// MARK: - Models
+// MoonTV iOS client: native UI, data from the user's own MoonTV server.
 
 struct FlexString: Decodable, Hashable {
     let value: String
+    init(value: String) { self.value = value }
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let s = try? c.decode(String.self) { value = s }
@@ -12,250 +13,189 @@ struct FlexString: Decodable, Hashable {
         else if let d = try? c.decode(Double.self) { value = String(Int(d)) }
         else { value = "" }
     }
-}
-
-struct Site: Identifiable, Decodable, Hashable {
-    let key: String
-    let name: String
-    let type: Int
-    let api: String
-    var id: String { key + api }
-    enum CodingKeys: String, CodingKey { case key, name, type, api }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        key = (try? c.decode(String.self, forKey: .key)) ?? UUID().uuidString
-        name = (try? c.decode(String.self, forKey: .name)) ?? key
-        type = (try? c.decode(Int.self, forKey: .type)) ?? 0
-        api = (try? c.decode(String.self, forKey: .api)) ?? ""
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer(); try c.encode(value)
     }
 }
+extension FlexString: Encodable {}
 
-struct TVBoxConfig: Decodable {
-    let sites: [Site]
-}
-
-struct Category: Identifiable, Decodable, Hashable {
-    let type_id: FlexString
-    let type_name: String
-    var id: String { type_id.value }
-}
-
-struct VodItem: Identifiable, Hashable, Codable {
-    let vod_id: FlexString
-    let vod_name: String
-    let vod_pic: String?
+struct Video: Identifiable, Hashable, Codable {
+    let id: FlexString
+    let title: String
+    let poster: String?
+    let episodes: [String]?
+    let source: String?
+    let source_name: String?
+    let year: FlexString?
+    let desc: String?
     let type_name: String?
-    let vod_year: FlexString?
-    let vod_remarks: String?
-    let vod_content: String?
-    let vod_play_from: String?
-    let vod_play_url: String?
-    var sourceKey: String = ""
-    var sourceName: String = ""
-    var id: String { sourceKey + "-" + vod_id.value }
+    var uid: String { (source ?? "") + "-" + id.value }
 
     enum CodingKeys: String, CodingKey {
-        case vod_id, vod_name, vod_pic, type_name, vod_year, vod_remarks
-        case vod_content, vod_play_from, vod_play_url, sourceKey, sourceName
+        case id, title, poster, episodes, source, source_name, year, desc, type_name
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        vod_id = (try? c.decode(FlexString.self, forKey: .vod_id)) ?? FlexString(value: "")
-        vod_name = (try? c.decode(String.self, forKey: .vod_name)) ?? ""
-        vod_pic = try? c.decode(String.self, forKey: .vod_pic)
+        id = (try? c.decode(FlexString.self, forKey: .id)) ?? FlexString(value: "")
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        poster = try? c.decode(String.self, forKey: .poster)
+        episodes = try? c.decode([String].self, forKey: .episodes)
+        source = try? c.decode(String.self, forKey: .source)
+        source_name = try? c.decode(String.self, forKey: .source_name)
+        year = try? c.decode(FlexString.self, forKey: .year)
+        desc = try? c.decode(String.self, forKey: .desc)
         type_name = try? c.decode(String.self, forKey: .type_name)
-        vod_year = try? c.decode(FlexString.self, forKey: .vod_year)
-        vod_remarks = try? c.decode(String.self, forKey: .vod_remarks)
-        vod_content = try? c.decode(String.self, forKey: .vod_content)
-        vod_play_from = try? c.decode(String.self, forKey: .vod_play_from)
-        vod_play_url = try? c.decode(String.self, forKey: .vod_play_url)
-        sourceKey = (try? c.decode(String.self, forKey: .sourceKey)) ?? ""
-        sourceName = (try? c.decode(String.self, forKey: .sourceName)) ?? ""
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(vod_id.value, forKey: .vod_id)
-        try c.encode(vod_name, forKey: .vod_name)
-        try c.encodeIfPresent(vod_pic, forKey: .vod_pic)
+        try c.encode(id.value, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(poster, forKey: .poster)
+        try c.encodeIfPresent(episodes, forKey: .episodes)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(source_name, forKey: .source_name)
+        try c.encodeIfPresent(year?.value, forKey: .year)
+        try c.encodeIfPresent(desc, forKey: .desc)
         try c.encodeIfPresent(type_name, forKey: .type_name)
-        try c.encodeIfPresent(vod_year?.value, forKey: .vod_year)
-        try c.encodeIfPresent(vod_remarks, forKey: .vod_remarks)
-        try c.encodeIfPresent(vod_content, forKey: .vod_content)
-        try c.encodeIfPresent(vod_play_from, forKey: .vod_play_from)
-        try c.encodeIfPresent(vod_play_url, forKey: .vod_play_url)
-        try c.encode(sourceKey, forKey: .sourceKey)
-        try c.encode(sourceName, forKey: .sourceName)
     }
-    static func == (a: VodItem, b: VodItem) -> Bool { a.id == b.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    static func == (a: Video, b: Video) -> Bool { a.uid == b.uid }
+    func hash(into hasher: inout Hasher) { hasher.combine(uid) }
 }
 
-extension FlexString: Encodable {
-    init(value: String) { self.value = value }
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.singleValueContainer()
-        try c.encode(value)
-    }
+struct DoubanItem: Identifiable, Decodable, Hashable {
+    let id: FlexString
+    let title: String
+    let poster: String?
+    let rate: FlexString?
+    let year: FlexString?
+    var uid: String { id.value + title }
 }
 
-struct CMSResponse: Decodable {
-    let page: FlexString?
-    let pagecount: FlexString?
-    let list: [VodItem]?
-    let `class`: [Category]?
-}
-
-struct Episode: Identifiable, Hashable {
-    let name: String
-    let url: String
-    var id: String { name + url }
-}
-
-struct PlayLine: Identifiable, Hashable {
-    let name: String
-    let episodes: [Episode]
-    var id: String { name }
-}
-
-// MARK: - API
+struct DoubanResponse: Decodable { let list: [DoubanItem]? }
+struct SearchResponse: Decodable { let results: [Video]? }
 
 enum APIError: LocalizedError {
-    case badURL, badResponse(String)
+    case badURL, message(String)
     var errorDescription: String? {
         switch self {
-        case .badURL: return "地址格式不对"
-        case .badResponse(let m): return m
+        case .badURL: return "服务器地址格式不对"
+        case .message(let m): return m
         }
     }
 }
 
-struct API {
-    static func fetch<T: Decodable>(_ urlString: String) async throws -> T {
-        guard let url = URL(string: urlString) else { throw APIError.badURL }
+struct MoonAPI {
+    let base: String
+    init(server: String) {
+        var s = server.trimmingCharacters(in: .whitespaces)
+        if !s.hasPrefix("http://") && !s.hasPrefix("https://") { s = "https://" + s }
+        while s.hasSuffix("/") { s.removeLast() }
+        base = s
+    }
+
+    private func request(_ path: String, params: [String: String] = [:]) -> URLRequest? {
+        var comps = URLComponents(string: base + path)
+        if !params.isEmpty {
+            comps?.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        guard let url = comps?.url else { return nil }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 20
+        req.timeoutInterval = 30
         req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
                      forHTTPHeaderField: "User-Agent")
+        return req
+    }
+
+    private func get<T: Decodable>(_ path: String,
+                                   params: [String: String] = [:]) async throws -> T {
+        guard let req = request(path, params: params) else { throw APIError.badURL }
         let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse {
+            if http.statusCode == 401 || http.statusCode == 403 {
+                throw APIError.message("未登录或密码不对，去设置里登录")
+            }
+            if http.statusCode != 200 {
+                throw APIError.message("服务器返回 \(http.statusCode)")
+            }
+        }
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch { throw APIError.message("数据解析失败，确认这是 MoonTV 地址") }
+    }
+
+    func login(username: String, password: String) async throws {
+        guard var req = request("/api/login") else { throw APIError.badURL }
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: String] = ["password": password]
+        if !username.isEmpty { body["username"] = username }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (_, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
-            throw APIError.badResponse("服务器返回 \(http.statusCode)")
+            throw APIError.message("登录失败（\(http.statusCode)），检查账号密码")
         }
-        return try JSONDecoder().decode(T.self, from: data)
     }
 
-    static func loadSites(configURL: String) async throws -> [Site] {
-        let config: TVBoxConfig = try await fetch(configURL)
-        return config.sites.filter { $0.type == 1 && $0.api.hasPrefix("http") }
+    func douban(type: String, tag: String, pageStart: Int) async throws -> [DoubanItem] {
+        let resp: DoubanResponse = try await get("/api/douban", params: [
+            "type": type, "tag": tag, "pageSize": "24",
+            "pageStart": String(pageStart)])
+        return resp.list ?? []
     }
 
-    static func cmsURL(api: String, params: [String: String]) -> String {
-        var comps = URLComponents(string: api)
-        var items = comps?.queryItems ?? []
-        for (k, v) in params { items.append(URLQueryItem(name: k, value: v)) }
-        comps?.queryItems = items
-        return comps?.url?.absoluteString ?? api
+    func search(_ keyword: String) async throws -> [Video] {
+        let resp: SearchResponse = try await get("/api/search", params: ["q": keyword])
+        return resp.results ?? []
     }
 
-    static func list(site: Site, category: String?, page: Int) async throws -> CMSResponse {
-        var params = ["ac": "list", "pg": String(page)]
-        if let category, !category.isEmpty { params["t"] = category }
-        var resp: CMSResponse = try await fetch(cmsURL(api: site.api, params: params))
-        resp = tag(resp, site: site)
-        return resp
-    }
-
-    static func search(site: Site, keyword: String) async throws -> [VodItem] {
-        let resp: CMSResponse = try await fetch(
-            cmsURL(api: site.api, params: ["ac": "list", "wd": keyword, "pg": "1"]))
-        return tag(resp, site: site).list ?? []
-    }
-
-    static func detail(site: Site, id: String) async throws -> VodItem? {
-        let resp: CMSResponse = try await fetch(
-            cmsURL(api: site.api, params: ["ac": "detail", "ids": id]))
-        return tag(resp, site: site).list?.first
-    }
-
-    private static func tag(_ resp: CMSResponse, site: Site) -> CMSResponse {
-        var items = resp.list ?? []
-        for i in items.indices {
-            items[i].sourceKey = site.key
-            items[i].sourceName = site.name
-        }
-        return CMSResponse(page: resp.page, pagecount: resp.pagecount,
-                           list: items, class: resp.class)
-    }
-
-    static func playLines(item: VodItem) -> [PlayLine] {
-        guard let urls = item.vod_play_url, !urls.isEmpty else { return [] }
-        let froms = (item.vod_play_from ?? "").components(separatedBy: "$$$")
-        let groups = urls.components(separatedBy: "$$$")
-        var lines: [PlayLine] = []
-        for (idx, group) in groups.enumerated() {
-            var episodes: [Episode] = []
-            for part in group.components(separatedBy: "#") where !part.isEmpty {
-                let pair = part.components(separatedBy: "$")
-                if pair.count >= 2 {
-                    episodes.append(Episode(name: pair[0], url: pair[1]))
-                } else if part.hasPrefix("http") {
-                    episodes.append(Episode(name: "播放", url: part))
-                }
-            }
-            if !episodes.isEmpty {
-                let name = idx < froms.count && !froms[idx].isEmpty
-                    ? froms[idx] : "线路\(idx + 1)"
-                lines.append(PlayLine(name: name, episodes: episodes))
-            }
-        }
-        return lines
+    func detail(source: String, id: String) async throws -> Video {
+        try await get("/api/detail", params: ["source": source, "id": id])
     }
 }
 
-// MARK: - Store
-
 final class Store: ObservableObject {
-    @Published var sites: [Site] = []
-    @Published var favorites: [VodItem] = []
-    @Published var history: [VodItem] = []
-
+    @Published var favorites: [Video] = []
+    @Published var history: [Video] = []
     init() {
-        favorites = Self.load("favorites")
-        history = Self.load("history")
+        favorites = Self.load("fav")
+        history = Self.load("hist")
     }
-    private static func load(_ key: String) -> [VodItem] {
+    private static func load(_ key: String) -> [Video] {
         guard let data = UserDefaults.standard.data(forKey: key),
-              let items = try? JSONDecoder().decode([VodItem].self, from: data)
+              let items = try? JSONDecoder().decode([Video].self, from: data)
         else { return [] }
         return items
     }
-    private func save(_ items: [VodItem], _ key: String) {
+    private func save(_ items: [Video], _ key: String) {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
-    func toggleFavorite(_ item: VodItem) {
-        if favorites.contains(item) { favorites.removeAll { $0 == item } }
-        else { favorites.insert(item, at: 0) }
-        save(favorites, "favorites")
+    func toggleFavorite(_ v: Video) {
+        if favorites.contains(v) { favorites.removeAll { $0 == v } }
+        else { favorites.insert(v, at: 0) }
+        save(favorites, "fav")
     }
-    func isFavorite(_ item: VodItem) -> Bool { favorites.contains(item) }
-    func addHistory(_ item: VodItem) {
-        history.removeAll { $0 == item }
-        history.insert(item, at: 0)
+    func isFavorite(_ v: Video) -> Bool { favorites.contains(v) }
+    func addHistory(_ v: Video) {
+        history.removeAll { $0 == v }
+        history.insert(v, at: 0)
         if history.count > 50 { history = Array(history.prefix(50)) }
-        save(history, "history")
+        save(history, "hist")
+    }
+    func clearAll() {
+        favorites = []; history = []
+        save(favorites, "fav"); save(history, "hist")
     }
 }
 
 // MARK: - Views
 
 struct ContentView: View {
-    @AppStorage("configURL") private var configURL = ""
+    @AppStorage("serverURL") private var serverURL = ""
     @StateObject private var store = Store()
-
     var body: some View {
         Group {
-            if configURL.isEmpty {
+            if serverURL.isEmpty {
                 SetupView()
             } else {
                 TabView {
@@ -263,8 +203,7 @@ struct ContentView: View {
                     SearchView().tabItem { Label("搜索", systemImage: "magnifyingglass") }
                     FavoritesView().tabItem { Label("收藏", systemImage: "star.fill") }
                     SettingsView().tabItem { Label("设置", systemImage: "gearshape.fill") }
-                }
-                .tint(.red)
+                }.tint(.red)
             }
         }
         .environmentObject(store)
@@ -273,104 +212,119 @@ struct ContentView: View {
 }
 
 struct SetupView: View {
-    @AppStorage("configURL") private var configURL = ""
+    @AppStorage("serverURL") private var serverURL = ""
+    @AppStorage("username") private var username = ""
     @State private var draft = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var message: String?
+    @State private var busy = false
+
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
             Image(systemName: "play.tv.fill")
                 .font(.system(size: 56)).foregroundStyle(.red)
             Text("LYTV").font(.largeTitle.bold())
-            Text("填入你的 TVBox 配置地址").foregroundStyle(.secondary)
-            TextField("http://你的域名/api/tvbox/config?...", text: $draft)
+            Text("填你的 MoonTV 服务器地址").foregroundStyle(.secondary)
+            TextField("https://你的域名", text: $draft)
+                .textFieldStyle(.roundedBorder).keyboardType(.URL)
+                .autocapitalization(.none).autocorrectionDisabled()
+            TextField("用户名（没有可空）", text: $user)
                 .textFieldStyle(.roundedBorder)
-                .keyboardType(.URL)
-                .autocapitalization(.none)
-                .autocorrectionDisabled()
-                .padding(.horizontal, 24)
-            Button("保存并进入") {
-                configURL = draft.trimmingCharacters(in: .whitespaces)
+                .autocapitalization(.none).autocorrectionDisabled()
+            SecureField("访问密码（没有可空）", text: $password)
+                .textFieldStyle(.roundedBorder)
+            if let message {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .buttonStyle(.borderedProminent).tint(.red)
-            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button(busy ? "连接中…" : "保存并进入") { Task { await enter() } }
+                .buttonStyle(.borderedProminent).tint(.red)
+                .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .padding()
+        .padding(24)
+    }
+
+    private func enter() async {
+        busy = true; message = nil
+        let server = draft.trimmingCharacters(in: .whitespaces)
+        if !password.isEmpty {
+            do {
+                try await MoonAPI(server: server)
+                    .login(username: user, password: password)
+            } catch {
+                message = error.localizedDescription
+                busy = false
+                return
+            }
+        }
+        username = user
+        serverURL = server
+        busy = false
     }
 }
 
-struct PosterCard: View {
-    let item: VodItem
+struct Poster: View {
+    let url: String?
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            AsyncImage(url: URL(string: item.vod_pic ?? "")) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    ZStack {
-                        Color.gray.opacity(0.3)
-                        Image(systemName: "film").foregroundStyle(.secondary)
-                    }
+        AsyncImage(url: URL(string: url ?? "")) { phase in
+            switch phase {
+            case .success(let image): image.resizable().scaledToFill()
+            default:
+                ZStack {
+                    Color.gray.opacity(0.3)
+                    Image(systemName: "film").foregroundStyle(.secondary)
                 }
             }
-            .frame(height: 170)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .cornerRadius(10)
-            Text(item.vod_name).font(.subheadline).lineLimit(1)
-            Text(item.vod_remarks ?? item.type_name ?? "")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
+        .frame(height: 170).frame(maxWidth: .infinity)
+        .clipped().cornerRadius(10)
     }
 }
 
 struct HomeView: View {
-    @AppStorage("configURL") private var configURL = ""
-    @EnvironmentObject var store: Store
-    @State private var site: Site?
-    @State private var categories: [Category] = []
-    @State private var category: String?
-    @State private var items: [VodItem] = []
-    @State private var page = 1
-    @State private var pageCount = 1
+    @AppStorage("serverURL") private var serverURL = ""
+    @State private var type = "movie"
+    @State private var tag = "热门"
+    @State private var items: [DoubanItem] = []
     @State private var loading = false
     @State private var error: String?
 
+    private let movieTags = ["热门", "最新", "豆瓣高分", "冷门佳片", "华语", "欧美", "韩国", "日本"]
+    private let tvTags = ["热门", "国产剧", "美剧", "英剧", "韩剧", "日剧", "港剧", "日本动画", "综艺", "纪录片"]
     private let columns = [GridItem(.adaptive(minimum: 105), spacing: 12)]
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if !store.sites.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(store.sites) { s in
-                                chip(s.name, selected: site?.id == s.id) {
-                                    site = s; category = nil
-                                    Task { await reload() }
-                                }
-                            }
-                        }.padding(.horizontal).padding(.vertical, 8)
-                    }
+                Picker("", selection: $type) {
+                    Text("电影").tag("movie")
+                    Text("电视剧").tag("tv")
                 }
-                if !categories.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            chip("全部", selected: category == nil) {
-                                category = nil; Task { await reload() }
-                            }
-                            ForEach(categories) { c in
-                                chip(c.type_name, selected: category == c.id) {
-                                    category = c.id; Task { await reload() }
-                                }
-                            }
-                        }.padding(.horizontal).padding(.bottom, 8)
-                    }
+                .pickerStyle(.segmented).padding(.horizontal).padding(.top, 8)
+                .onChange(of: type) { _, _ in
+                    tag = "热门"; Task { await reload() }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(type == "movie" ? movieTags : tvTags, id: \.self) { t in
+                            Button(t) { tag = t; Task { await reload() } }
+                                .font(.subheadline)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(tag == t ? Color.red
+                                            : Color.gray.opacity(0.25))
+                                .foregroundStyle(.white).cornerRadius(16)
+                        }
+                    }.padding(.horizontal).padding(.vertical, 8)
                 }
                 content
             }
             .navigationTitle("LYTV")
-            .task { await loadSites() }
+            .task { if items.isEmpty { await reload() } }
             .refreshable { await reload() }
+            .navigationDestination(for: String.self) { title in
+                SearchResultsView(keyword: title)
+            }
         }
     }
 
@@ -389,51 +343,35 @@ struct HomeView: View {
         } else {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(items) { item in
-                        NavigationLink(value: item) { PosterCard(item: item) }
-                            .buttonStyle(.plain)
+                    ForEach(items, id: \.uid) { item in
+                        NavigationLink(value: item.title) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Poster(url: item.poster)
+                                Text(item.title).font(.subheadline).lineLimit(1)
+                                Text([item.rate?.value.map { "★ " + $0 },
+                                      item.year?.value]
+                                    .compactMap { $0 }.joined(separator: "  "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }.buttonStyle(.plain)
                             .onAppear {
-                                if item.id == items.last?.id { Task { await loadMore() } }
+                                if item.uid == items.last?.uid {
+                                    Task { await loadMore() }
+                                }
                             }
                     }
                 }.padding()
                 if loading { ProgressView().padding() }
             }
-            .navigationDestination(for: VodItem.self) { DetailView(item: $0) }
         }
-    }
-
-    private func chip(_ title: String, selected: Bool,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.subheadline)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(selected ? Color.red : Color.gray.opacity(0.25))
-                .foregroundStyle(.white).cornerRadius(16)
-        }
-    }
-
-    private func loadSites() async {
-        if store.sites.isEmpty {
-            do {
-                store.sites = try await API.loadSites(configURL: configURL)
-                if store.sites.isEmpty { error = "配置里没有可用的 CMS 源" }
-            } catch {
-                self.error = "配置加载失败：\(error.localizedDescription)"
-            }
-        }
-        if site == nil { site = store.sites.first }
-        if items.isEmpty { await reload() }
     }
 
     private func reload() async {
-        guard let site else { return }
-        page = 1; loading = true; error = nil
+        loading = true; error = nil
         do {
-            let resp = try await API.list(site: site, category: category, page: 1)
-            items = resp.list ?? []
-            if let cats = resp.class, !cats.isEmpty { categories = cats }
-            pageCount = Int(resp.pagecount?.value ?? "1") ?? 1
+            items = try await MoonAPI(server: serverURL)
+                .douban(type: type, tag: tag, pageStart: 0)
         } catch {
             self.error = "加载失败：\(error.localizedDescription)"
         }
@@ -441,67 +379,93 @@ struct HomeView: View {
     }
 
     private func loadMore() async {
-        guard let site, !loading, page < pageCount else { return }
+        guard !loading else { return }
         loading = true
-        do {
-            let resp = try await API.list(site: site, category: category, page: page + 1)
-            page += 1
-            items.append(contentsOf: resp.list ?? [])
-        } catch { }
+        if let more = try? await MoonAPI(server: serverURL)
+            .douban(type: type, tag: tag, pageStart: items.count) {
+            items.append(contentsOf: more)
+        }
         loading = false
     }
 }
 
 struct SearchView: View {
-    @EnvironmentObject var store: Store
     @State private var keyword = ""
-    @State private var results: [VodItem] = []
-    @State private var loading = false
-    @State private var searched = false
-    private let columns = [GridItem(.adaptive(minimum: 105), spacing: 12)]
-
+    @State private var submitted = ""
     var body: some View {
         NavigationStack {
             Group {
-                if loading {
-                    ProgressView("全站搜索中…")
-                } else if searched && results.isEmpty {
-                    Text("没有找到").foregroundStyle(.secondary)
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(results) { item in
-                                NavigationLink(value: item) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        PosterCard(item: item)
-                                        Text(item.sourceName).font(.caption2)
-                                            .foregroundStyle(.red)
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding()
+                if submitted.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.largeTitle).foregroundStyle(.secondary)
+                        Text("搜片名、演员").foregroundStyle(.secondary)
                     }
+                } else {
+                    SearchResultsView(keyword: submitted)
                 }
             }
             .navigationTitle("搜索")
             .searchable(text: $keyword, prompt: "片名 / 演员")
-            .onSubmit(of: .search) { Task { await search() } }
-            .navigationDestination(for: VodItem.self) { DetailView(item: $0) }
+            .onSubmit(of: .search) {
+                submitted = keyword.trimmingCharacters(in: .whitespaces)
+            }
         }
+    }
+}
+
+struct SearchResultsView: View {
+    let keyword: String
+    @AppStorage("serverURL") private var serverURL = ""
+    @State private var results: [Video] = []
+    @State private var loading = true
+    @State private var error: String?
+    private let columns = [GridItem(.adaptive(minimum: 105), spacing: 12)]
+
+    var body: some View {
+        Group {
+            if loading {
+                ProgressView("全站搜索中…")
+            } else if let error {
+                VStack(spacing: 12) {
+                    Text(error).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).padding(.horizontal)
+                    Button("重试") { Task { await search() } }
+                        .buttonStyle(.borderedProminent).tint(.red)
+                }
+            } else if results.isEmpty {
+                Text("没有找到").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(results) { v in
+                            NavigationLink(value: v) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Poster(url: v.poster)
+                                    Text(v.title).font(.subheadline).lineLimit(1)
+                                    Text(v.source_name ?? "")
+                                        .font(.caption).foregroundStyle(.red)
+                                        .lineLimit(1)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding()
+                }
+            }
+        }
+        .navigationTitle(keyword)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: Video.self) { DetailView(video: $0) }
+        .task(id: keyword) { await search() }
     }
 
     private func search() async {
-        let kw = keyword.trimmingCharacters(in: .whitespaces)
-        guard !kw.isEmpty, !store.sites.isEmpty else { return }
-        loading = true; searched = true
-        var all: [VodItem] = []
-        await withTaskGroup(of: [VodItem].self) { group in
-            for site in store.sites.prefix(12) {
-                group.addTask { (try? await API.search(site: site, keyword: kw)) ?? [] }
-            }
-            for await part in group { all.append(contentsOf: part) }
+        loading = true; error = nil
+        do {
+            results = try await MoonAPI(server: serverURL).search(keyword)
+        } catch {
+            self.error = "搜索失败：\(error.localizedDescription)"
         }
-        results = all
         loading = false
     }
 }
@@ -513,199 +477,181 @@ struct FavoritesView: View {
         NavigationStack {
             ScrollView {
                 if !store.history.isEmpty {
-                    sectionTitle("最近观看")
-                    grid(store.history)
+                    title("最近观看"); grid(store.history)
                 }
-                sectionTitle("我的收藏")
+                title("我的收藏")
                 if store.favorites.isEmpty {
                     Text("还没有收藏").foregroundStyle(.secondary).padding()
-                } else {
-                    grid(store.favorites)
-                }
+                } else { grid(store.favorites) }
             }
             .navigationTitle("收藏")
-            .navigationDestination(for: VodItem.self) { DetailView(item: $0) }
+            .navigationDestination(for: Video.self) { DetailView(video: $0) }
         }
     }
-    private func sectionTitle(_ t: String) -> some View {
+    private func title(_ t: String) -> some View {
         HStack { Text(t).font(.headline); Spacer() }
             .padding(.horizontal).padding(.top, 12)
     }
-    private func grid(_ items: [VodItem]) -> some View {
+    private func grid(_ videos: [Video]) -> some View {
         LazyVGrid(columns: columns, spacing: 16) {
-            ForEach(items) { item in
-                NavigationLink(value: item) { PosterCard(item: item) }
-                    .buttonStyle(.plain)
+            ForEach(videos) { v in
+                NavigationLink(value: v) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Poster(url: v.poster)
+                        Text(v.title).font(.subheadline).lineLimit(1)
+                    }
+                }.buttonStyle(.plain)
             }
         }.padding()
     }
 }
 
 struct SettingsView: View {
-    @AppStorage("configURL") private var configURL = ""
+    @AppStorage("serverURL") private var serverURL = ""
+    @AppStorage("username") private var username = ""
     @EnvironmentObject var store: Store
     @State private var draft = ""
+    @State private var user = ""
+    @State private var password = ""
     @State private var message: String?
+    @State private var busy = false
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("TVBox 配置地址") {
-                    TextField("配置地址", text: $draft)
+                Section("MoonTV 接口") {
+                    TextField("服务器地址", text: $draft)
                         .keyboardType(.URL).autocapitalization(.none)
                         .autocorrectionDisabled()
-                    Button("保存并重新加载源") {
-                        configURL = draft.trimmingCharacters(in: .whitespaces)
-                        store.sites = []
-                        Task {
-                            do {
-                                store.sites = try await API.loadSites(configURL: configURL)
-                                message = "已加载 \(store.sites.count) 个源"
-                            } catch {
-                                message = "加载失败：\(error.localizedDescription)"
-                            }
-                        }
+                    TextField("用户名（没有可空）", text: $user)
+                        .autocapitalization(.none).autocorrectionDisabled()
+                    SecureField("访问密码（没有可空）", text: $password)
+                    Button(busy ? "连接中…" : "保存并登录") {
+                        Task { await save() }
+                    }.disabled(busy)
+                    if let message {
+                        Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
-                    if let message { Text(message).font(.footnote)
-                        .foregroundStyle(.secondary) }
-                }
-                Section("当前源（\(store.sites.count)）") {
-                    ForEach(store.sites) { s in Text(s.name) }
                 }
                 Section {
                     Button("清空收藏和记录", role: .destructive) {
-                        store.favorites = []; store.history = []
+                        store.clearAll()
                     }
                 }
             }
             .navigationTitle("设置")
-            .onAppear { draft = configURL }
+            .onAppear { draft = serverURL; user = username }
         }
+    }
+
+    private func save() async {
+        busy = true; message = nil
+        let server = draft.trimmingCharacters(in: .whitespaces)
+        if !password.isEmpty {
+            do {
+                try await MoonAPI(server: server)
+                    .login(username: user, password: password)
+                message = "登录成功，已保存"
+            } catch {
+                message = error.localizedDescription
+                busy = false
+                return
+            }
+        } else {
+            message = "已保存"
+        }
+        username = user
+        serverURL = server
+        busy = false
     }
 }
 
 struct DetailView: View {
-    let item: VodItem
+    let video: Video
+    @AppStorage("serverURL") private var serverURL = ""
     @EnvironmentObject var store: Store
-    @State private var detail: VodItem?
-    @State private var lineIndex = 0
-    @State private var playing: Episode?
+    @State private var detail: Video?
     @State private var loading = true
-    @State private var error: String?
+    @State private var playing: PlayItem?
 
-    private var lines: [PlayLine] {
-        guard let detail else { return [] }
-        return API.playLines(item: detail)
+    struct PlayItem: Identifiable {
+        let index: Int
+        let url: String
+        var id: String { "\(index)-\(url)" }
     }
+
+    private var episodes: [String] { detail?.episodes ?? video.episodes ?? [] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header
-                if loading {
-                    ProgressView("加载详情…").frame(maxWidth: .infinity)
-                } else if let error {
-                    Text(error).foregroundStyle(.secondary)
-                } else if lines.isEmpty {
-                    Text("这个源没有播放地址，换个源试试")
-                        .foregroundStyle(.secondary)
-                } else {
-                    if lines.count > 1 {
-                        Picker("线路", selection: $lineIndex) {
-                            ForEach(lines.indices, id: \.self) { i in
-                                Text(lines[i].name).tag(i)
-                            }
-                        }.pickerStyle(.segmented)
+                HStack(alignment: .top, spacing: 14) {
+                    Poster(url: video.poster)
+                        .frame(width: 110, height: 155)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(video.title).font(.title3.bold())
+                        Text([video.type_name, video.year?.value]
+                            .compactMap { $0 }.filter { !$0.isEmpty }
+                            .joined(separator: " · "))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Text("源：\(video.source_name ?? "")")
+                            .font(.caption).foregroundStyle(.red)
                     }
-                    Text("选集").font(.headline)
+                    Spacer()
+                }
+                if loading && episodes.isEmpty {
+                    ProgressView("加载选集…").frame(maxWidth: .infinity)
+                } else if episodes.isEmpty {
+                    Text("没有播放地址，换个源试试").foregroundStyle(.secondary)
+                } else {
+                    Text("选集（\(episodes.count)）").font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)],
                               spacing: 10) {
-                        ForEach(lines[min(lineIndex, lines.count - 1)].episodes) { ep in
-                            Button(ep.name) { playing = ep }
-                                .font(.subheadline)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity)
-                                .background(Color.gray.opacity(0.25))
-                                .foregroundStyle(.white)
-                                .cornerRadius(8)
+                        ForEach(episodes.indices, id: \.self) { i in
+                            Button(episodes.count == 1 ? "播放" : "第\(i + 1)集") {
+                                playing = PlayItem(index: i, url: episodes[i])
+                                store.addHistory(detail ?? video)
+                            }
+                            .font(.subheadline).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.gray.opacity(0.25))
+                            .foregroundStyle(.white).cornerRadius(8)
                         }
                     }
                 }
-                if let content = detail?.vod_content, !content.isEmpty {
+                if let desc = detail?.desc ?? video.desc, !desc.isEmpty {
                     Text("简介").font(.headline)
-                    Text(stripHTML(content)).font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(desc).font(.subheadline).foregroundStyle(.secondary)
                 }
             }.padding()
         }
-        .navigationTitle(item.vod_name)
+        .navigationTitle(video.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button {
-                store.toggleFavorite(detail ?? item)
-            } label: {
-                Image(systemName: store.isFavorite(detail ?? item)
+            Button { store.toggleFavorite(detail ?? video) } label: {
+                Image(systemName: store.isFavorite(detail ?? video)
                       ? "star.fill" : "star")
             }
         }
-        .fullScreenCover(item: $playing) { ep in
-            PlayerView(episode: ep, title: item.vod_name)
+        .fullScreenCover(item: $playing) { item in
+            PlayerView(url: item.url)
         }
         .task { await load() }
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
-            AsyncImage(url: URL(string: item.vod_pic ?? "")) { phase in
-                switch phase {
-                case .success(let image): image.resizable().scaledToFill()
-                default: Color.gray.opacity(0.3)
-                }
-            }
-            .frame(width: 110, height: 155).clipped().cornerRadius(10)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.vod_name).font(.title3.bold())
-                Text([item.type_name, item.vod_year?.value, item.vod_remarks]
-                    .compactMap { $0 }.filter { !$0.isEmpty }
-                    .joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Text("源：\(item.sourceName)").font(.caption)
-                    .foregroundStyle(.red)
-            }
-            Spacer()
-        }
-    }
-
     private func load() async {
-        guard let site = store.sites.first(where: { $0.key == item.sourceKey })
-        else {
-            detail = item; loading = false
-            if API.playLines(item: item).isEmpty {
-                error = "源已变更，请从首页重新进入"
-            }
-            return
-        }
-        do {
-            detail = try await API.detail(site: site, id: item.vod_id.value) ?? item
-            store.addHistory(detail ?? item)
-        } catch {
-            self.error = "详情加载失败：\(error.localizedDescription)"
+        if let source = video.source {
+            detail = try? await MoonAPI(server: serverURL)
+                .detail(source: source, id: video.id.value)
         }
         loading = false
-    }
-
-    private func stripHTML(_ s: String) -> String {
-        s.replacingOccurrences(of: "<[^>]+>", with: "",
-                               options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
 struct PlayerView: View {
-    let episode: Episode
-    let title: String
+    let url: String
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
-
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
@@ -714,16 +660,14 @@ struct PlayerView: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Button {
-                player?.pause(); dismiss()
-            } label: {
+            Button { player?.pause(); dismiss() } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title).foregroundStyle(.white.opacity(0.85))
             }.padding()
         }
         .onAppear {
-            if let url = URL(string: episode.url) {
-                let p = AVPlayer(url: url)
+            if let u = URL(string: url) {
+                let p = AVPlayer(url: u)
                 player = p
                 p.play()
             }
