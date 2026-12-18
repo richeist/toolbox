@@ -192,6 +192,7 @@ final class Store: ObservableObject {
 
 struct ContentView: View {
     @AppStorage("serverURL") private var serverURL = ""
+    @AppStorage("theme") private var theme = "dark"
     @StateObject private var store = Store()
     var body: some View {
         Group {
@@ -207,7 +208,7 @@ struct ContentView: View {
             }
         }
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
     }
 }
 
@@ -509,6 +510,8 @@ struct FavoritesView: View {
 struct SettingsView: View {
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("username") private var username = ""
+    @AppStorage("theme") private var theme = "dark"
+    @AppStorage("autoNext") private var autoNext = true
     @EnvironmentObject var store: Store
     @State private var draft = ""
     @State private var user = ""
@@ -533,10 +536,28 @@ struct SettingsView: View {
                         Text(message).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Section {
-                    Button("清空收藏和记录", role: .destructive) {
+                Section("播放") {
+                    Toggle("自动连播下一集", isOn: $autoNext)
+                }
+                Section("外观") {
+                    Picker("主题", selection: $theme) {
+                        Text("深色").tag("dark")
+                        Text("浅色").tag("light")
+                        Text("跟随系统").tag("auto")
+                    }
+                }
+                Section("数据") {
+                    Button("清空收藏和观看记录", role: .destructive) {
                         store.clearAll()
                     }
+                    Button("退出当前接口", role: .destructive) {
+                        serverURL = ""
+                    }
+                }
+                Section("关于") {
+                    LabeledContent("应用", value: "LYTV")
+                    LabeledContent("版本", value: "1.0")
+                    LabeledContent("当前接口", value: serverURL)
                 }
             }
             .navigationTitle("设置")
@@ -634,7 +655,7 @@ struct DetailView: View {
             }
         }
         .fullScreenCover(item: $playing) { item in
-            PlayerView(url: item.url)
+            PlayerView(episodes: episodes, startIndex: item.index)
         }
         .task { await load() }
     }
@@ -649,9 +670,12 @@ struct DetailView: View {
 }
 
 struct PlayerView: View {
-    let url: String
+    let episodes: [String]
+    let startIndex: Int
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("autoNext") private var autoNext = true
     @State private var player: AVPlayer?
+    @State private var index = 0
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
@@ -660,18 +684,38 @@ struct PlayerView: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Button { player?.pause(); dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title).foregroundStyle(.white.opacity(0.85))
+            HStack {
+                Button { player?.pause(); dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title).foregroundStyle(.white.opacity(0.85))
+                }
+                if episodes.count > 1 {
+                    Text("第\(index + 1)/\(episodes.count)集")
+                        .foregroundStyle(.white.opacity(0.85))
+                    Spacer()
+                    Button("下一集") { play(index + 1) }
+                        .foregroundStyle(.white)
+                        .disabled(index + 1 >= episodes.count)
+                }
             }.padding()
         }
         .onAppear {
-            if let u = URL(string: url) {
-                let p = AVPlayer(url: u)
-                player = p
-                p.play()
+            index = startIndex
+            play(startIndex)
+            NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: nil, queue: .main) { _ in
+                if autoNext { play(index + 1) }
             }
         }
         .onDisappear { player?.pause() }
+    }
+    private func play(_ i: Int) {
+        guard episodes.indices.contains(i),
+              let u = URL(string: episodes[i]) else { return }
+        index = i
+        let p = AVPlayer(url: u)
+        player = p
+        p.play()
     }
 }
