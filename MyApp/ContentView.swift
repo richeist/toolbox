@@ -303,7 +303,7 @@ struct HomeView: View {
                     Text("电视剧").tag("tv")
                 }
                 .pickerStyle(.segmented).padding(.horizontal).padding(.top, 8)
-                .onChange(of: type) { _, _ in
+                .onChange(of: type) { _ in
                     tag = "热门"; Task { await reload() }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
