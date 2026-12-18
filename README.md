@@ -6,3 +6,4 @@
 不预置任何服务器和源。
 
 自动打包：推送 lytv-app 分支后自动构建并发布 LYTV.ipa。
+<!-- retrigger build -->
