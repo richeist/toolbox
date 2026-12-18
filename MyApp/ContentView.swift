@@ -349,7 +349,7 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Poster(url: item.poster)
                                 Text(item.title).font(.subheadline).lineLimit(1)
-                                Text([item.rate?.value.map { "★ " + $0 },
+                                Text([item.rate.map { "★ " + $0.value },
                                       item.year?.value]
                                     .compactMap { $0 }.joined(separator: "  "))
                                     .font(.caption).foregroundStyle(.secondary)
