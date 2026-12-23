@@ -1,0 +1,41 @@
+name: Build Mono Dash IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Clone Mono Dash
+        run: git clone --depth 1 https://github.com/bin64/Mono-Dash.git app
+
+      - name: Unlock unlimited panels (self build)
+        run: |
+          sed -i '' 's/bypassServerLimitCheck = false/bypassServerLimitCheck = true/' app/lib/presentation/features/purchases/providers/purchase_provider.dart
+          grep -n bypassServerLimitCheck app/lib/presentation/features/purchases/providers/purchase_provider.dart
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build unsigned iOS app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R app/build/ios/iphoneos/Runner.app Payload/
+          zip -qry MonoDash.ipa Payload
+          ls -lh MonoDash.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonoDash-ipa
+          path: MonoDash.ipa
